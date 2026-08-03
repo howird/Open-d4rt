@@ -1,0 +1,41 @@
+[project]
+name = "opend4rt"
+version = "0.1.0"
+description = "Unofficial PyTorch/GPU implementation of D4RT for 4D reconstruction and tracking"
+requires-python = "==3.10.*"
+dependencies = [
+  "torch==2.6.0+cu124",
+  "torchvision==0.21.0+cu124",
+  "numpy==2.2.5",
+  "PyYAML==6.0.3",
+  "opencv-python-headless==4.13.0.92",
+  "imageio==2.37.3",
+  "pillow==12.1.1",
+  "matplotlib==3.10.8",
+  "tqdm==4.67.3",
+  "tensorboard==2.20.0",
+  "lz4==4.4.5",
+  "scipy>=1.15.3",
+]
+
+[project.optional-dependencies]
+viser = [
+  "viser",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.uv]
+required-version = ">=0.5"
