@@ -79,9 +79,9 @@ own camera frame (`p_own`, `t_cam = t`). Since these are two views of the *same*
 a rigid (rotation + translation, no scale) alignment between them **is** the relative camera
 pose:
 
-```
-Umeyama_rigid(p_ref, p_own)  ->  (R_t, T_t)   such that   p_own ≈ R_t · p_ref + T_t
-```
+$$
+\text{Umeyama}_{\text{rigid}}(p_{\text{ref}},\, p_{\text{own}}) \;\rightarrow\; (R_t, T_t) \quad \text{such that} \quad p_{\text{own}} \approx R_t\, p_{\text{ref}} + T_t
+$$
 
 requires at least `MIN_POSE_POINTS = 16` finite-valued point pairs to be trusted.
 
@@ -89,9 +89,9 @@ requires at least `MIN_POSE_POINTS = 16` finite-valued point pairs to be trusted
 `_estimate_intrinsics_params_from_predictions` derives focal length and principal point, with a
 shared-focal constraint enforced:
 
-```
-K_t = [[fx, 0, cx], [0, fy, cy], [0, 0, 1]],   fx = fy,   (cx, cy) = image center
-```
+$$
+K_t = \begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix}, \qquad f_x = f_y, \qquad (c_x, c_y) = \text{image center}
+$$
 
 requires at least `MIN_INTRINSICS_POINTS = 16` well-conditioned points (finite, non-degenerate
 `x`/`y` in camera space).
@@ -152,22 +152,24 @@ camera geometry, the function short-circuits to a fully-degenerate, all-passthro
 rather than fitting garbage.
 
 **Equation — notation (M1–M3, collapsed).** The classical homography-from-plane decomposition
-`H = K(R - T·nᵀ/d)` is parameterized so that only the *identifiable* combinations of its
+$H = K(R - T n^\top / d)$ is parameterized so that only the *identifiable* combinations of its
 redundant terms are fit:
 
-```
-H_t^synth (template px -> frame-t px) = K_t (R_t - T_t v^T) B
-H_t^synth (frame-t px -> template px) = inv( K_t (R_t - T_t v^T) B )        <- direction this repo stores
-```
+$$
+H_t^{\text{synth}} = K_t\,(R_t - T_t v^\top)\,B \qquad \text{(template px} \rightarrow \text{frame-}t\text{ px)}
+$$
+$$
+H_t^{\text{synth}} = \big[K_t\,(R_t - T_t v^\top)\,B\big]^{-1} \qquad \text{(frame-}t\text{ px} \rightarrow \text{template px — direction this repo stores)}
+$$
 
-- `v = s·n/d ∈ R^3`: the plane's unit normal `n`, scaled by an unknown sign/magnitude `s` and
-  divided by the plane's distance from the origin `d`. The three quantities `n`, `d`, `s` never
-  appear separately in the equation above — only the combination `s·n/d` does — so they collapse
-  into one 3-DOF vector `v` without loss of generality.
-- `B ∈ SL(3)`: collapses a reference-camera intrinsics inverse `K_0^{-1}` composed with a
-  template/world-alignment matrix `A` into one fitted 3×3 "template-alignment transform" (8 DOF,
-  represented the same multiplicative-`SL(3)`-delta way `rink/refine.py` represents its own
-  per-frame delta) — again because only the product `K_0^{-1} A` ever appears, never the two
+- $v = s\,n/d \in \mathbb{R}^3$: the plane's unit normal $n$, scaled by an unknown sign/magnitude
+  $s$ and divided by the plane's distance from the origin $d$. The three quantities $n$, $d$,
+  $s$ never appear separately in the equation above — only the combination $s\,n/d$ does — so
+  they collapse into one 3-DOF vector $v$ without loss of generality.
+- $B \in SL(3)$: collapses a reference-camera intrinsics inverse $K_0^{-1}$ composed with a
+  template/world-alignment matrix $A$ into one fitted 3×3 "template-alignment transform" (8 DOF,
+  represented the same multiplicative-$SL(3)$-delta way `rink/refine.py` represents its own
+  per-frame delta) — again because only the product $K_0^{-1} A$ ever appears, never the two
   factors separately.
 - `K_t`, `R_t` (`cameras.r_ref_to_cam[t]`), `T_t` (`cameras.t_ref_to_cam[t]`) come directly from
   Stage 3's `FrameCameras`.
@@ -177,9 +179,9 @@ Together, `v` (3 DOF) + `B` (8 DOF) = the **11 global parameters** for the whole
 **Closed-form `B` initialization** (the `v = 0` special case): pick the valid frame `t0` with the
 largest camera-translation norm `‖T_t‖` (best-conditioned), then solve directly
 
-```
-B_init = (K_t0 · R_t0)^-1 @ H_hat_t0^-1        where H_hat_t0 = homography_input[t0] (template -> frame t0)
-```
+$$
+B_{\text{init}} = (K_{t_0} R_{t_0})^{-1}\, \hat{H}_{t_0}^{-1} \qquad \text{where } \hat{H}_{t_0} = \text{homography\_input}[t_0] \;\; (\text{template} \rightarrow \text{frame } t_0)
+$$
 
 i.e. setting `v = 0` in the model equation and inverting for `B` using that one frame's already-
 estimated homography.

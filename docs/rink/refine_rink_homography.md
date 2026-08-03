@@ -109,7 +109,7 @@ variable per frame (can be fewer than `--points-per-frame`, or zero).
   (`_build_uv_grid`, ≤2048 points), queries D4RT's 3D point cloud for the whole clip
   (`_infer_point_cloud_ref0`), fits one dominant 3D plane across all frames' valid points via a
   hand-rolled minimal-sample RANSAC (`_ransac_plane`: 3-point sample → plane normal via cross
-  product → **equation `normal · x + d = 0`** → inlier count by point-to-plane distance,
+  product → plane equation $n \cdot x + d = 0$ → inlier count by point-to-plane distance,
   refined by SVD on the final inlier set), then keeps each frame's own inliers (capped at
   `--points-per-frame`).
 
@@ -181,9 +181,9 @@ a calibrated probability — there is no fixed threshold for it anywhere in the 
 to the rink template via `H_i` (frame-px → template-px), then map that template point back into
 target frame `j` via `H_j^{-1}` (template-px → frame-px):
 
-```
-r_ij(u, v) = H_j^{-1}( H_i(u, v) )  -  (u, v)_D4RT,j          [native px, in the TARGET frame]
-```
+$$
+r_{ij}(u, v) \;=\; H_j^{-1}\big(H_i(u, v)\big) \;-\; (u, v)_{D4RT,\,j} \qquad \text{[native px, in the TARGET frame]}
+$$
 
 Note the inversion direction: `H_j^{-1} H_i`, **not** `H_j H_i^{-1}` — `H` is defined
 frame-pixel → template-pixel, so going template → frame-`j` needs the inverse of `H_j` (the
@@ -196,9 +196,9 @@ function in Stage 9); `compute_residuals` is its Euclidean norm, `[R]`.
 either the source or the target (both directions carry the same evidence about whether `H_i`
 agrees with its neighbors):
 
-```
-r_bar_i = median_j( median_(u,v) r_ij(u, v) )
-```
+$$
+\bar{r}_i \;=\; \operatorname{median}_j\Big(\operatorname{median}_{(u,v)}\; r_{ij}(u, v)\Big)
+$$
 
 i.e. a **median of per-neighbor medians**, not a mean (despite the field name
 `mean_residual_px`) — this bounds the influence any single neighbor frame's point count can
@@ -212,11 +212,13 @@ have on frame `i`'s score. NaN where frame `i` has no surviving correspondences 
 correspondences to trust `r_bar_i`, or if its residual exceeds a MAD-based threshold floored at
 a flat minimum:
 
-```
-rejected_i = True                                              if n_correspondences_i < min_correspondences (or r_bar_i is NaN)
-rejected_i = r_bar_i > max( median + mad_scale * 1.4826 * MAD,
-                            median + min_residual_floor_px )    otherwise
-```
+$$
+\text{rejected}_i =
+\begin{cases}
+\text{True} & \text{if } n_i < \text{min\_correspondences} \text{ (or } \bar{r}_i \text{ is NaN)} \\[4pt]
+\bar{r}_i > \max\big(\text{median} + \text{mad\_scale}\cdot 1.4826\cdot \text{MAD},\;\; \text{median} + \text{min\_residual\_floor\_px}\big) & \text{otherwise}
+\end{cases}
+$$
 
 where `median`/`MAD` are computed over frames that pass the correspondence-count check
 (`1.4826` makes MAD a consistent estimator of `sigma` under normality). The `max(...)` floor
@@ -293,9 +295,9 @@ a combined data + prior objective.
 **Equation — parameterization.** Each optimizable frame `t` gets an 8-dimensional delta vector
 `delta_t`, applied multiplicatively on `SL(3)` (image-domain-normalized):
 
-```
-H_t(delta) = H_seed_t @ N^-1 @ expm( sum_k delta_k * G_k ) @ N
-```
+$$
+H_t(\delta) \;=\; H_{\text{seed},t}\; N^{-1} \exp\!\Big(\textstyle\sum_k \delta_k G_k\Big)\, N
+$$
 
 `G_k` are the 8 standard `sl(3)` generators used for homography tracking (2 translation, 2
 shear, 2 scale/aspect, 2 perspective — e.g. Benhimane & Malis, ESM tracking, 2004). `delta = 0`
@@ -308,9 +310,17 @@ perspective entries (`h31`/`h32` ~1e-4), which are what actually control far-fie
 
 **Equation — data term.** The residual chain from Stage 6, evaluated at the candidate
 `H_t(delta)` and Huber-robustified per component (dx, dy separately) via a pseudo-Huber
-sqrt-transform: `r' = r` for `|r| <= huber_delta_px`, else
-`r' = sign(r) * sqrt(2 * huber_delta_px * |r| - huber_delta_px^2)`, chosen so that ordinary
-least squares on `r'` reproduces a Huber-robustified fit on `r` — needed because this pipeline's
+sqrt-transform:
+
+$$
+r' =
+\begin{cases}
+r & |r| \le \delta_{\text{huber}} \\
+\operatorname{sign}(r)\sqrt{2\,\delta_{\text{huber}}\,|r| - \delta_{\text{huber}}^2} & |r| > \delta_{\text{huber}}
+\end{cases}
+$$
+
+chosen so that ordinary least squares on $r'$ reproduces a Huber-robustified fit on $r$ — needed because this pipeline's
 full residual vector mixes data-term rows (should be robustified) and prior rows (should stay a
 plain quadratic penalty), which scipy's single `loss=` parameter can't express directly.
 `--huber-delta-px` (default 3.0) should be set from the measured D4RT correspondence noise
@@ -320,9 +330,9 @@ plain quadratic penalty), which scipy's single `loss=` parameter can't express d
 `p_k` spanning the full frame extent (corners included, so the perspective terms are actually
 exercised):
 
-```
-prior_{t,k} = sqrt(lambda_t) * ( H_t(delta_t) @ p_k  -  H_hat_t @ p_k )      [template px]
-```
+$$
+\text{prior}_{t,k} \;=\; \sqrt{\lambda_t}\,\Big(H_t(\delta_t)\,p_k \;-\; \hat{H}_t\,p_k\Big) \qquad \text{[template px]}
+$$
 
 for every frame `t` with `lambda_t > 0`, where `H_hat_t` is `homography_input` (the *original*
 Wang-et-al. estimate, not the seeded value) — so the prior pulls each frame's projection of
@@ -333,9 +343,9 @@ pick `--lam` (default 0.1) automatically — it must be swept.
 
 **Objective and solver:**
 
-```
-minimize_over_{delta_t}   sum_data_rows[ huber_rho(residual_component) ]  +  sum_t sum_k[ lambda_t * ||prior_{t,k}||^2 ]
-```
+$$
+\min_{\{\delta_t\}} \;\; \sum_{\text{data rows}} \rho_{\text{Huber}}(r) \;+\; \sum_t \sum_k \lambda_t \,\big\lVert \text{prior}_{t,k} \big\rVert^2
+$$
 
 via `scipy.optimize.least_squares(method="trf", loss="linear", tr_solver="lsmr", jac_sparsity=...)`
 — `loss="linear"` because the Huber robustification is already baked into the pre-transformed
