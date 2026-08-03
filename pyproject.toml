@@ -2,7 +2,7 @@
 name = "opend4rt"
 version = "0.1.0"
 description = "Unofficial PyTorch/GPU implementation of D4RT for 4D reconstruction and tracking"
-requires-python = "==3.10.*"
+requires-python = ">=3.12"
 dependencies = [
   "torch==2.6.0+cu124",
   "torchvision==0.21.0+cu124",
@@ -11,8 +11,8 @@ dependencies = [
   "opencv-python-headless==4.13.0.92",
   "imageio==2.37.3",
   "pillow==12.1.1",
-  "matplotlib==3.10.8",
-  "tqdm==4.67.3",
+  "matplotlib>=3.11.0",
+  "tqdm>=4.68.3",
   "tensorboard==2.20.0",
   "lz4==4.4.5",
   "scipy>=1.15.3",

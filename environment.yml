@@ -3,7 +3,7 @@ channels:
   - conda-forge
   - defaults
 dependencies:
-  - python=3.10
+  - python=3.12
   - pip
   - pip:
       - --extra-index-url=https://download.pytorch.org/whl/cu124
@@ -14,7 +14,7 @@ dependencies:
       - opencv-python-headless==4.13.0.92
       - imageio==2.37.3
       - pillow==12.1.1
-      - matplotlib==3.10.8
-      - tqdm==4.67.3
+      - matplotlib>=3.11.0
+      - tqdm>=4.68.3
       - tensorboard==2.20.0
       - lz4==4.4.5
