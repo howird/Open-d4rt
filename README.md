@@ -14,7 +14,7 @@
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License">
     </a>
-    <img src="https://img.shields.io/badge/python-3.10-blue.svg" alt="Python">
+    <img src="https://img.shields.io/badge/python-3.12-blue.svg" alt="Python">
     <img src="https://img.shields.io/badge/PyTorch-2.6-red.svg" alt="PyTorch">
   </p>
   <p><strong>OpenD4RT reproduces D4RT-style 4D reconstruction and tracking with released WorldTrack evaluation, visualization tools, and Hugging Face checkpoints.</strong></p>
