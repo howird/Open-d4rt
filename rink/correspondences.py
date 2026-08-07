@@ -1,5 +1,10 @@
-"""Window planning + D4RT pairwise-query construction for the rink-homography consistency
-check.
+"""D4RT pairwise-query construction for the rink-homography consistency check.
+`CorrespondenceSet` and the pure window/pair-planning functions
+(`assign_pairs_to_windows`/`plan_anchor_pairs`) are defined in
+`humanoid_annotations.homography.video_refiner.correspondences` (a separate repo -- see
+`rink/__init__.py`) and imported back into this module, so there is one definition of them
+rather than two; this module holds only the D4RT-model-querying that builds a
+`CorrespondenceSet` from a video + query points.
 
 Two edge types, both producing rows in the same flat `CorrespondenceSet`:
 
@@ -31,136 +36,13 @@ gives the residual aggregation in `rink/residuals.py` a bidirectional signal abo
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
-
 import numpy as np
 import torch
 from tqdm import tqdm
 
+from humanoid_annotations.homography.video_refiner import CorrespondenceSet, assign_pairs_to_windows, plan_anchor_pairs
 from infer_track_3d import _build_query_for_targets, _make_anchor_clip_indices, _make_sliding_window_clip_ranges, _resize_video
 from src.eval.tasks import _encode_model_memory, _model_clip_frames, _run_model_for_queries
-
-
-@dataclass
-class CorrespondenceSet:
-    """One row per (src_frame, tgt_frame, query_point) D4RT correspondence, all in
-    native-resolution pixels. Frame indices are positional indices into this game's
-    `frame_nums`/`homography` arrays, not the on-disk (possibly non-contiguous) frame numbers
-    themselves -- `rink/residuals.py` and `rink/refine.py` work entirely in this index space."""
-
-    src_frame_idx: np.ndarray
-    """[R] int64."""
-    tgt_frame_idx: np.ndarray
-    """[R] int64."""
-    src_uv: np.ndarray
-    """[R, 2] float64, native px, the query point in its source frame."""
-    tgt_uv_d4rt: np.ndarray
-    """[R, 2] float64, native px, D4RT's predicted position of that point in the target
-    frame."""
-    visibility: np.ndarray
-    """[R] bool, `sigmoid(visibility_logit) > 0.5` in the target frame -- the only threshold
-    used anywhere in this repo for this quantity."""
-    confidence: np.ndarray
-    """[R] float64 in [0, 1], `sigmoid(confidence_logit)` -- a relative ranking signal, not a
-    calibrated probability (there is no fixed threshold for it anywhere in the base repo
-    either); used here as `>= min_confidence` per `--min-confidence`."""
-
-    def filtered(self, min_confidence: float) -> "CorrespondenceSet":
-        mask = self.visibility & (self.confidence >= min_confidence)
-        return CorrespondenceSet(
-            src_frame_idx=self.src_frame_idx[mask],
-            tgt_frame_idx=self.tgt_frame_idx[mask],
-            src_uv=self.src_uv[mask],
-            tgt_uv_d4rt=self.tgt_uv_d4rt[mask],
-            visibility=self.visibility[mask],
-            confidence=self.confidence[mask],
-        )
-
-    def subsampled_per_pair(self, max_points_per_pair: int, rng: np.random.Generator) -> "CorrespondenceSet":
-        """Caps rows per `(src_frame, tgt_frame)` pair at `max_points_per_pair`. Fitting 8
-        parameters per frame doesn't need thousands of redundant points per pair -- this trades
-        a large, mostly-redundant data term for a much smaller, similarly-constrained one, which
-        matters because `rink/refine.py`'s LM solver re-evaluates the whole residual vector
-        many times per iteration."""
-        pair_key = self.src_frame_idx.astype(np.int64) * 1_000_000 + self.tgt_frame_idx.astype(np.int64)
-        keep = np.zeros(pair_key.shape[0], dtype=bool)
-        for key in np.unique(pair_key):
-            idx = np.flatnonzero(pair_key == key)
-            if idx.size > max_points_per_pair:
-                idx = rng.choice(idx, size=max_points_per_pair, replace=False)
-            keep[idx] = True
-        return CorrespondenceSet(
-            src_frame_idx=self.src_frame_idx[keep],
-            tgt_frame_idx=self.tgt_frame_idx[keep],
-            src_uv=self.src_uv[keep],
-            tgt_uv_d4rt=self.tgt_uv_d4rt[keep],
-            visibility=self.visibility[keep],
-            confidence=self.confidence[keep],
-        )
-
-    def save(self, path: Path) -> None:
-        np.savez(
-            path,
-            src_frame_idx=self.src_frame_idx,
-            tgt_frame_idx=self.tgt_frame_idx,
-            src_uv=self.src_uv,
-            tgt_uv_d4rt=self.tgt_uv_d4rt,
-            visibility=self.visibility,
-            confidence=self.confidence,
-        )
-
-    @classmethod
-    def load(cls, path: Path) -> "CorrespondenceSet":
-        with np.load(path) as data:
-            return cls(
-                src_frame_idx=data["src_frame_idx"],
-                tgt_frame_idx=data["tgt_frame_idx"],
-                src_uv=data["src_uv"],
-                tgt_uv_d4rt=data["tgt_uv_d4rt"],
-                visibility=data["visibility"],
-                confidence=data["confidence"],
-            )
-
-    @classmethod
-    def concatenate(cls, parts: list["CorrespondenceSet"]) -> "CorrespondenceSet":
-        if not parts:
-            return cls(*(np.zeros((0,), dtype=np.int64) for _ in range(2)), *(np.zeros((0, 2)) for _ in range(2)), np.zeros((0,), dtype=bool), np.zeros((0,)))
-        return cls(
-            src_frame_idx=np.concatenate([p.src_frame_idx for p in parts]),
-            tgt_frame_idx=np.concatenate([p.tgt_frame_idx for p in parts]),
-            src_uv=np.concatenate([p.src_uv for p in parts]),
-            tgt_uv_d4rt=np.concatenate([p.tgt_uv_d4rt for p in parts]),
-            visibility=np.concatenate([p.visibility for p in parts]),
-            confidence=np.concatenate([p.confidence for p in parts]),
-        )
-
-
-def assign_pairs_to_windows(
-    num_frames: int, windows: list[tuple[int, int]], max_temporal_distance: int
-) -> dict[tuple[int, int], list[tuple[int, int]]]:
-    """`{(window_start, window_end): [(src, tgt), ...]}`. A pair appearing in more than one
-    overlapping window is assigned to the window whose center is nearest the pair's own
-    midpoint, so both frames sit as far as possible from the window edge (D4RT's query
-    embedding is trained on -- and presumably most reliable in -- the interior of a clip)."""
-    best_window: dict[tuple[int, int], tuple[float, tuple[int, int]]] = {}
-    for start, end in windows:
-        center = (start + end - 1) / 2.0
-        for i in range(start, end):
-            j_lo = max(start, i - max_temporal_distance)
-            j_hi = min(end - 1, i + max_temporal_distance)
-            for j in range(j_lo, j_hi + 1):
-                if j == i:
-                    continue
-                pair = (i, j)
-                dist = abs((i + j) / 2.0 - center)
-                if pair not in best_window or dist < best_window[pair][0]:
-                    best_window[pair] = (dist, (start, end))
-
-    grouped: dict[tuple[int, int], list[tuple[int, int]]] = {window: [] for window in windows}
-    for pair, (_dist, window) in best_window.items():
-        grouped[window].append(pair)
-    return grouped
 
 
 def _query_pairs_in_clip(
@@ -246,19 +128,6 @@ def _query_pairs_in_clip(
             )
         )
     return CorrespondenceSet.concatenate(segments)
-
-
-def plan_anchor_pairs(num_frames: int, anchor_idx: int, stride: int) -> list[tuple[int, int]]:
-    """Sparse long-range `(anchor_idx, frame)` pairs, both directions, one every `stride`
-    frames -- see the module docstring for why these exist (loop-closure edges catching slow
-    drift that short-range windows cannot see)."""
-    pairs: list[tuple[int, int]] = []
-    for t in range(0, num_frames, max(1, int(stride))):
-        if t == anchor_idx:
-            continue
-        pairs.append((anchor_idx, t))
-        pairs.append((t, anchor_idx))
-    return pairs
 
 
 def _query_anchor_pairs(

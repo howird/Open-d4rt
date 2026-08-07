@@ -16,6 +16,7 @@ dependencies = [
   "tensorboard==2.20.0",
   "lz4==4.4.5",
   "scipy>=1.15.3",
+  "humanoid-annotations",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +32,17 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cu124" }
 torchvision = { index = "pytorch-cu124" }
+# Path is machine-absolute -- adjust if humanoid_gym is checked out elsewhere.
+# Only rink/'s CorrespondenceSet/FrameCameras dataclasses and query-point
+# constants (humanoid_annotations.homography.core/video_refiner) are used
+# from here; the base humanoid-annotations deps are CPU-only/pure Python, so
+# this pulls in no extra torch/CUDA stack. Non-editable (not `editable = true`):
+# humanoid_annotations' hatchling wheel config needs a source-path rewrite
+# (its package code sits directly at its project root rather than nested one
+# level under a humanoid_annotations/ subdir) that hatchling's dev-mode/editable
+# builder rejects (see https://github.com/pfmoore/editables/issues/20) -- re-run
+# `uv sync` here after changing humanoid_annotations code to pick it up.
+humanoid-annotations = { path = "/home/howard/actrec/humanoid_gym/humanoid_annotations" }
 
 [dependency-groups]
 dev = [

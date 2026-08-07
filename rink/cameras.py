@@ -1,5 +1,8 @@
-"""Per-frame camera geometry `(K_t, R_t, T_t)` derived from D4RT, for `rink/plane_synth.py`'s
-plane-fit homography synthesis.
+"""Per-frame camera geometry `(K_t, R_t, T_t)` derived from D4RT, cached here for
+`humanoid_annotations.homography.video_refiner.plane_synth`'s plane-fit homography synthesis
+(a separate repo -- see `rink/__init__.py`). `FrameCameras` itself is defined there and
+imported back into this module, so there is one definition of it rather than two; this module
+holds only the D4RT-model-querying that estimates it.
 
 D4RT has no camera head (`src/model/heads.py` only emits `xyz_3d, uv_2d, visibility,
 displacement, normal, confidence`); every camera parameter here is *decoded* from `xyz_3d` at
@@ -25,12 +28,10 @@ and is otherwise exact per-frame with no cross-window scale ambiguity at all whe
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
-
 import numpy as np
 import torch
 
+from humanoid_annotations.homography.video_refiner import FrameCameras
 from infer_track_3d import (
     _apply_sim3_to_xyz,
     _build_query_for_targets,
@@ -57,35 +58,6 @@ MIN_INTRINSICS_POINTS = 16
 required before trusting `_estimate_intrinsics_params_from_predictions` -- that helper silently
 falls back to `(width, height)` focal defaults when its internal `fx_vals`/`fy_vals` end up
 empty, so this pipeline checks the precondition itself rather than trusting its return value."""
-
-
-@dataclass
-class FrameCameras:
-    """Per-frame D4RT-derived camera geometry, in the reference frame's (`ref_frame_idx`)
-    coordinate system. `k`: NATIVE px (whatever resolution `video_native_rgb` was), not the
-    640-estimation-space or model-input resolution used elsewhere in this pipeline."""
-
-    k: np.ndarray
-    """[T, 3, 3] float64, native px. `fx == fy` and `cx, cy` = image center, per
-    `_estimate_intrinsics_params_from_predictions`'s own assumptions."""
-    r_ref_to_cam: np.ndarray
-    """[T, 3, 3] float64. Identity for `t == ref_frame_idx`."""
-    t_ref_to_cam: np.ndarray
-    """[T, 3] float64, arbitrary shared scale. Zero for `t == ref_frame_idx`."""
-    valid: np.ndarray
-    """[T] bool -- both pose and intrinsics were recoverable (enough finite, well-conditioned
-    query points) and, in `slide_window=True` mode, this frame's window was successfully
-    stitched to the reference frame's window. `k`/`r_ref_to_cam`/`t_ref_to_cam` are
-    identity/zero (not NaN) for invalid frames, matching the rest of this pipeline's
-    unrecoverable-frame convention -- callers must check `valid`, not the values."""
-
-    def save(self, path: Path) -> None:
-        np.savez(path, k=self.k, r_ref_to_cam=self.r_ref_to_cam, t_ref_to_cam=self.t_ref_to_cam, valid=self.valid)
-
-    @classmethod
-    def load(cls, path: Path) -> "FrameCameras":
-        with np.load(path) as data:
-            return cls(k=data["k"], r_ref_to_cam=data["r_ref_to_cam"], t_ref_to_cam=data["t_ref_to_cam"], valid=data["valid"])
 
 
 def _query_clip_geometry(

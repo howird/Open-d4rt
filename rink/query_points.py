@@ -19,14 +19,9 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from rink.homography_io import HOMOGRAPH_ESTIMATION_WIDTH
+from humanoid_annotations.homography.core import HOMOGRAPH_ESTIMATION_WIDTH, THIN_CLASSES, UNLABELED_CLASS
 
 BACKGROUND_CLASS = 0
-THIN_CLASSES = (4, 5, 6, 8, 9, 10, 11)
-"""blue_lines, face_off_circles, face_off_spots, neutral_zone_spots, goal_creases,
-center_line, center_face_off_circle -- see
-humanoid_annotations.homography.estimator._vendor.seg_details for the full 12-class palette
-this one-hot `seg_pred` uses."""
 
 _THIN_FRACTION = 0.75
 """Fraction of each frame's points drawn from THIN_CLASSES rather than the other non-
@@ -47,7 +42,7 @@ def select_query_points(
 ) -> dict[int, np.ndarray]:
     """Return `{frame_local_idx: [N, 2] native-px (u, v) points}` for every frame in the clip.
 
-    `seg_pred` ([T, h, w, 12] uint8 one-hot, `HOMOGRAPH_ESTIMATION_WIDTH`-scaled canvas) is
+    `seg_pred` ([T, h, w] uint8 class-index, `HOMOGRAPH_ESTIMATION_WIDTH`-scaled canvas) is
     required for `seg-thin`/`seg-uniform`. `model` + `video_model_rgb` ([T, Hm, Wm, 3] uint8,
     already resized to the model's input resolution) are required for `plane-ransac`.
     """
@@ -101,8 +96,8 @@ def _select_seg_points(
     w_native, _h_native = native_size
     seg_to_native = w_native / HOMOGRAPH_ESTIMATION_WIDTH
 
-    thin_mask = seg_pred_frame[..., list(THIN_CLASSES)].any(axis=-1)
-    nonbg_mask = seg_pred_frame[..., 1:].any(axis=-1)
+    thin_mask = np.isin(seg_pred_frame, THIN_CLASSES)
+    nonbg_mask = (seg_pred_frame != BACKGROUND_CLASS) & (seg_pred_frame != UNLABELED_CLASS)
     other_mask = nonbg_mask & ~thin_mask
 
     n_thin = int(round(num_points * thin_fraction))
@@ -124,8 +119,8 @@ def _ransac_plane(
     `normal . x + d = 0`). Hand-rolled rather than a library call: neither scikit-image nor
     scikit-learn is a dependency of this repo, and this is the one place in the pipeline where
     classic minimal-sample RANSAC is actually appropriate -- unlike the frame-level outlier
-    gate in `rink/residuals.py`, there is no independent reference model to score against
-    here, only the point cloud itself."""
+    gate in `humanoid_annotations.homography.video_refiner.residuals`, there is no independent
+    reference model to score against here, only the point cloud itself."""
     n = points.shape[0]
     best_inliers = np.zeros((n,), dtype=bool)
     best_count = -1

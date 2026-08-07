@@ -1,7 +1,7 @@
 """Repo root isn't a package, so top-level modules like `infer_track_3d.py` aren't importable
 under pytest's default rootdir-relative sys.path unless it's added explicitly -- mirrors the
 `sys.path.insert` every script in this repo (e.g. `vis/build_demo_from_video.py`,
-`refine_rink_homography.py`) already does for the same reason."""
+`build_correspondence_cache.py`) already does for the same reason."""
 
 from __future__ import annotations
 
